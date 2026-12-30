@@ -25,22 +25,11 @@ pub fn run_editor(file: Option<String>) -> Result<()> {
             if key.kind == KeyEventKind::Press {
                 match key.code {
                     KeyCode::Esc => break,
-                    KeyCode::Enter => {
-                        text.insert(cursor_pos, '\n');
-                        cursor_pos += 1;
-                    }
-                    KeyCode::Char(c) => {
-                        text.insert(cursor_pos, c);
-                        cursor_pos += 1;
-                    }
-                    KeyCode::Backspace => {
-                        if cursor_pos > 0 {
-                            text.remove(cursor_pos - 1);
-                            cursor_pos -= 1;
-                        }
-                    }
-                    KeyCode::Left => if cursor_pos > 0 { cursor_pos -= 1; }
-                    KeyCode::Right => if cursor_pos < text.len() { cursor_pos += 1; }
+                    KeyCode::Enter => insert_char(&mut text, &mut cursor_pos, '\n'),
+                    KeyCode::Char(c) => insert_char(&mut text, &mut cursor_pos, c),
+                    KeyCode::Backspace => backspace(&mut text, &mut cursor_pos),
+                    KeyCode::Left => cursor_pos = previous_boundary(&text, cursor_pos),
+                    KeyCode::Right => cursor_pos = next_boundary(&text, cursor_pos),
                     _ => {}
                 }
             }
@@ -75,4 +64,47 @@ fn draw_ui(f: &mut Frame, text: &str, preview: &str) {
 
     f.render_widget(Paragraph::new(text).block(editor_block), chunks[0]);
     f.render_widget(Paragraph::new(preview).block(preview_block), chunks[1]);
+}
+// Cursor positions are UTF-8 byte offsets at character boundaries.
+fn previous_boundary(text: &str, pos: usize) -> usize {
+    text[..pos].char_indices().next_back().map_or(0, |(i, _)| i)
+}
+
+fn next_boundary(text: &str, pos: usize) -> usize {
+    text[pos..].chars().next().map_or(pos, |c| pos + c.len_utf8())
+}
+
+fn insert_char(text: &mut String, pos: &mut usize, c: char) {
+    text.insert(*pos, c);
+    *pos += c.len_utf8();
+}
+
+fn backspace(text: &mut String, pos: &mut usize) {
+    if *pos > 0 {
+        let previous = previous_boundary(text, *pos);
+        text.replace_range(previous..*pos, "");
+        *pos = previous;
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn cursor_edits_multibyte_characters() {
+        let mut text = String::from("aé🙂z");
+        let mut pos = text.len();
+        pos = previous_boundary(&text, pos);
+        pos = previous_boundary(&text, pos);
+        assert_eq!(&text[pos..], "🙂z");
+        pos = next_boundary(&text, pos);
+        backspace(&mut text, &mut pos);
+        assert_eq!(text, "aéz");
+        insert_char(&mut text, &mut pos, 'ě');
+        assert_eq!(text, "aéěz");
+        assert_eq!(&text[pos..], "z");
+        assert_eq!(previous_boundary(&text, 0), 0);
+        assert_eq!(next_boundary(&text, text.len()), text.len());
+    }
 }
