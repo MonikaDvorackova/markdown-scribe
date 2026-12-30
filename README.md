@@ -159,3 +159,7 @@ This project is licensed under the MIT License - see [LICENSE](LICENSE) file for
 ## Author
 
 [DhanushNehru](https://github.com/DhanushNehru)
+
+### Watching a Markdown file
+
+Run `mre watch --file document.md` to create and open `preview.html` once. Changes rewrite the preview file. Refresh the browser to see the latest version. If opening the browser fails, the watcher continues and the preview can be opened manually.
