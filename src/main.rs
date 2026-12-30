@@ -125,25 +125,34 @@ fn render_to_pdf(_input: &str, _output_path: &str) -> Result<()> {
     Ok(())
 }
 
+fn write_preview(file: &str, preview_path: &str) -> Result<()> {
+    let md = read_to_string(file).context("Failed to read file during watch")?;
+    let html = render_markdown_to_html(&md)?;
+    write(preview_path, html).context("Failed to write preview")
+}
+
 fn watch_file(file: &str) -> Result<()> {
     let (tx, rx) = channel();
     let mut watcher: RecommendedWatcher = Watcher::new(tx, notify::Config::default())?;
     watcher.watch(Path::new(file), RecursiveMode::NonRecursive)?;
 
-    loop {
-        match rx.recv() {
-            Ok(Ok(event)) => {
-                if let notify::EventKind::Modify(_) = event.kind {
-                    let md = read_to_string(file).context("Failed to read file during watch")?;
-                    let html = render_markdown_to_html(&md)?;
-                    let preview_path = "preview.html";
-                    write(preview_path, html).context("Failed to write preview")?;
-                    webbrowser::open(preview_path)?;
-                    println!("File changed, re-rendered to {}", preview_path);
+    let preview_path = "preview.html";
+    write_preview(file, preview_path)?;
+    if let Err(error) = webbrowser::open(preview_path) {
+        eprintln!("Could not open browser: {error}. Open {preview_path} manually.");
+    }
+
+    for event in rx {
+        match event {
+            Ok(event) if matches!(event.kind, notify::EventKind::Modify(_)) => {
+                match write_preview(file, preview_path) {
+                    Ok(()) => println!("File changed, re-rendered to {preview_path}"),
+                    Err(error) => eprintln!("Preview update failed: {error}"),
                 }
             }
-            Ok(Err(e)) => println!("Watch error: {:?}", e),
-            Err(e) => println!("Channel error: {:?}", e),
+            Ok(_) => {}
+            Err(error) => eprintln!("Watch error: {error}"),
         }
     }
+    Ok(())
 }
